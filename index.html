@@ -95,7 +95,8 @@ nav a.active{background:var(--fg);color:var(--bg);font-weight:600}
 .subs a{font-size:12.5px;padding:4px 8px 4px 11px;gap:0;border-radius:0 6px 6px 0;margin-left:-1px;border-left:2px solid transparent}
 .subs a span{display:none}
 .subs a.done::after{content:"✓";color:var(--good);margin-left:auto;padding-left:8px;font-size:11px}
-.subs a.here{color:var(--fg);font-weight:600;border-left-color:var(--fg);background:var(--wash)}
+/* Same weight as the other links: bold text is wider and would rewrap long titles, moving the list as you scroll. */
+.subs a.here{color:var(--fg);border-left-color:var(--fg);background:var(--wash)}
 #browse{display:none}
 
 article{min-width:0;width:100%;max-width:1560px;margin:0 auto;padding:28px clamp(20px,3vw,56px) 64px;container:article/inline-size}
