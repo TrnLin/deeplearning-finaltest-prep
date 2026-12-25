@@ -12,7 +12,8 @@ function showLab(id,host){
   }).join('')}<button class="reset" title="Reset example" aria-label="Reset example">↺</button></div><div class="drawing" aria-live="polite"></div>`
   const fields=[...host.querySelectorAll('[data-k]')], body=host.lastElementChild
   const sync=()=>fields.forEach(f=>{
-   const v=state[f.dataset.k]
+   const v=state[f.dataset.k],visible=controls[f.dataset.k][5]
+   if(visible)f.closest('label').hidden=!visible(state)
    if(f.classList.contains('seg'))for(const b of f.children){const on=+b.dataset.v===v;b.setAttribute('aria-checked',on);b.tabIndex=on?0:-1}
    else{f.value=v;if(f.type==='range')f.previousElementSibling.value=f.value.replace('-','−')}
   })
@@ -36,7 +37,7 @@ const blue='var(--blue)',orange='var(--orange)',green='var(--green)',ink='var(--
 const colors=[blue,orange,green,amber]
 const seq=(n,f=i=>i)=>Array.from({length:n},(_,i)=>f(i)), times=(n,f)=>seq(n,f).join('')
 const fmt=(x,n=2)=>(+x.toFixed(n)+'').replace('-','−'), count=n=>n.toLocaleString('en-US'), pct=x=>fmt(100*x,1)+'%',sum=a=>a.reduce((x,y)=>x+y,0)
-const r=(label,min,max,value,step=1)=>[label,min,max,step,value], pick=(label,s,initial=0)=>[label,s.split('|'),initial]
+const r=(label,min,max,value,step=1,visible)=>[label,min,max,step,value,visible], pick=(label,s,initial=0)=>[label,s.split('|'),initial]
 // The number a readout is about: ink by default, tinted only when it matches a coloured mark.
 const tag=(s,color)=>color?`<strong style="--c:${color}">${s}</strong>`:`<strong>${s}</strong>`
 const note=s=>`<div class="readout">${s}</div>`
@@ -53,9 +54,10 @@ function ticks(a,b,n=5){
  for(let v=Math.ceil(a/step-1e-9)*step;v<=b+step*1e-9;v+=step)out.push(Math.abs(v)<step*1e-6?0:+v.toPrecision(12))
  return out
 }
+const percentTick=v=>Math.round(v*100)+'%'
 const compact=v=>(Math.abs(v)>=1e6?+(v/1e6).toPrecision(3)+'M':Math.abs(v)>=1e4?+(v/1e3).toPrecision(3)+'k':+(+v).toPrecision(3)+'').replace('-','−')
 // Horizontal bars share one value axis. One hue unless a bar is singled out or a palette gives meaning.
-function bars(labels,values,max=Math.max(...values,1),display=x=>fmt(x),active=-1,palette,tf=display===pct?v=>Math.round(v*100)+'%':compact){
+function bars(labels,values,max=Math.max(...values,1),display=x=>fmt(x),active=-1,palette,tf=display===pct?percentTick:compact){
  const tk=ticks(0,max,4).filter(v=>v<=max*1.0001),at=v=>Math.min(100,Math.max(0,100*v/max))
  return `<div class="bars">${labels.map((t,i)=>`<div class="${active===i?'on':''}"><span>${t}</span><div class="track">${tk.map(v=>`<s style="left:${at(v)}%"></s>`).join('')}<i class="${!palette&&active>=0&&active!==i?'quiet':''}" style="width:${at(values[i])}%;background:${palette?palette[i%palette.length]:blue}"></i></div><b>${display(values[i],i)}</b></div>`).join('')}
  <div class="axis"><span></span><div>${tk.map(v=>`<em style="left:${at(v)}%">${tf(v)}</em>`).join('')}</div><span></span></div></div>`
@@ -111,7 +113,7 @@ function plotWidth(max=640){
 function plot({w=plotWidth(),h,x,y,xt,yt,xLabel='',yLabel='',xf=compact,yf=compact,body,alt,m={},zero=true}){
  h=h||Math.round(Math.min(310,Math.max(200,w*.5)))
  xt=xt||ticks(...x,Math.max(3,Math.min(8,Math.round(w/70))));yt=yt||ticks(...y,5)
- const M={l:46,r:16,t:yLabel?26:12,b:xLabel?42:26,...m},X=v=>M.l+(v-x[0])/((x[1]-x[0])||1)*(w-M.l-M.r),Y=v=>h-M.b-(v-y[0])/((y[1]-y[0])||1)*(h-M.t-M.b)
+ const M={l:54,r:16,t:yLabel?26:12,b:xLabel?42:26,...m},X=v=>M.l+(v-x[0])/((x[1]-x[0])||1)*(w-M.l-M.r),Y=v=>h-M.b-(v-y[0])/((y[1]-y[0])||1)*(h-M.t-M.b)
  let g=''
  for(const v of yt)g+=line(M.l,Y(v),w-M.r,Y(v),zero&&v===0&&y[0]<0?faint:grid,1)+txt(M.l-8,Y(v)+4,yf(v),muted,11,'end')
  for(const v of xt)g+=(zero&&v===0&&x[0]<0?line(X(v),M.t,X(v),h-M.b,faint,1):'')+line(X(v),h-M.b,X(v),h-M.b+4,faint,1)+txt(X(v),h-M.b+17,xf(v),muted,11)
@@ -128,11 +130,11 @@ function chart(lines,lo,hi,xTitle,yTitle,marker=-1,o={}){
  // Name each line at its end when the ends sit well apart; otherwise fall back to a legend.
  const hh=Math.round(Math.min(310,Math.max(200,w*.5)))-68,ends=lines.map(l=>l[1][n-1]).sort((a,b)=>a-b)
  const direct=w>=480&&lines.length>1&&ends.every((v,i)=>!i||(v-ends[i-1])/(hi-lo)*hh>=14)
- return (direct?'':legend(...lines.map(([t],i)=>[t,cs[i]])))+plot({w,m:direct?{r:14+6.2*Math.max(...lines.map(l=>l[0].length))}:{},x:[x0,x0+n-1],y:[lo,hi],xLabel:xTitle,yLabel:yTitle,xt:ticks(x0,x0+n-1,Math.min(8,n-1)).filter(Number.isInteger),yf:o.yf,yt:o.yt,alt:yTitle+' by '+xTitle,body:(X,Y,{M,h})=>
+ return (direct?'':legend(...lines.map(([t],i)=>[t,cs[i]])))+plot({w,m:direct?{r:20+7*Math.max(...lines.map(l=>l[0].length))}:{},x:[x0,x0+n-1],y:[lo,hi],xLabel:xTitle,yLabel:yTitle,xt:ticks(x0,x0+n-1,Math.min(8,n-1)).filter(Number.isInteger),yf:o.yf,yt:o.yt,alt:yTitle+' by '+xTitle,body:(X,Y,{M,h})=>
   (o.band?rect(X(o.band[0]),M.t,X(o.band[1])-X(o.band[0]),h-M.t-M.b,o.band[2]||orange,.1):'')+
   lines.map(([t,a],i)=>path(a.map((v,j)=>[X(x0+j),Y(v)]),cs[i],2,o.dash?.[i]||'')+(direct?txt(X(x0+n-1)+8,Y(a[n-1])+4,t,ink,11.5,'start'):'')).join('')+
   (marker<0?'':line(X(x0+marker),M.t,X(x0+marker),h-M.b,muted,1,'3 3')+lines.map(([,a],i)=>`<circle cx="${X(x0+marker)}" cy="${Y(a[marker])}" r="5" fill="${cs[i]}" stroke="var(--card)" stroke-width="2"/>`).join(''))+
-  seq(n,j=>{const s=(X(x0+1)-X(x0))||20;return `<g class="col"><line class="cross" x1="${X(x0+j)}" x2="${X(x0+j)}" y1="${M.t}" y2="${h-M.b}"/><rect class="hit" x="${X(x0+j)-s/2}" y="${M.t}" width="${s}" height="${h-M.t-M.b}" data-tip="${esc(`<b>${xTitle} ${x0+j}</b>`+lines.map(([t,a],i)=>`<div class="row"><span><i style="background:${cs[i]}"></i>${t}</span><span>${f(a[j])}</span></div>`).join(''))}"/></g>`}).join('')
+  seq(n,j=>{const s=X(x0+1)-X(x0);return `<g class="col"><line class="cross" x1="${X(x0+j)}" x2="${X(x0+j)}" y1="${M.t}" y2="${h-M.b}"/><rect class="hit" x="${X(x0+j)-(j?s/2:0)}" y="${M.t}" width="${j===0||j===n-1?s/2:s}" height="${h-M.t-M.b}" data-tip="${esc(`<b>${xTitle} ${x0+j}</b>`+lines.map(([t,a],i)=>`<div class="row"><span><i style="background:${cs[i]}"></i>${t}</span><span>${f(a[j])}</span></div>`).join(''))}"/></g>`}).join('')
  })
 }
 // A selectable comparison lays every option's path out together. The chosen one is at full strength, the rest are dimmed.
@@ -158,10 +160,12 @@ lab('learn',[r('Starting weight',0,4,.5,.1),r('Learning rate',.01,.35,.08,.01)],
  let g=4*(2*w-4),v=w-e*g,L=x=>(2*x-4)**2,top=Math.max(12,L(w),L(v))*1.15,dx=Math.min(.7,top*.22/Math.max(Math.abs(g),.01))
  return flow(['x = 2','× '+w,'ŷ = '+fmt(2*w),'Target 4'],2)+plot({x:[-2,6],y:[0,top],xLabel:'Weight w',yLabel:'Loss L(w) = (2w − 4)²',h:236,alt:'Loss curve with one gradient step',body:(X,Y)=>{
   const t=a=>[X(a),Y(L(w)+g*(a-w))]
+  const delta=g?[(0-L(w))/g,(top-L(w))/g]:[-dx,dx]
+  const left=Math.max(-dx,Math.min(...delta)),right=Math.min(dx,Math.max(...delta))
   return path(seq(161,i=>-2+i/20).filter(a=>L(a)<=top).map(a=>[X(a),Y(L(a))]),faint,2)+
-   line(...t(w-dx),...t(w+dx),orange,2,'5 3')+line(X(w),Y(L(w)),X(w),Y(0),blue,1,'2 3')+line(X(v),Y(L(v)),X(v),Y(0),green,1,'2 3')+
+   line(...t(w+left),...t(w+right),orange,2,'5 3')+line(X(w),Y(L(w)),X(w),Y(0),blue,1,'2 3')+line(X(v),Y(L(v)),X(v),Y(0),green,1,'2 3')+
    arrow(X(w),Y(L(w)),X(v),Y(L(v)),ink,1.6)+dot(X(w),Y(L(w)),6,blue)+dot(X(v),Y(L(v)),6,green)+
-   txt(X(w),Y(L(w))-12,'w = '+fmt(w),blue,12,'middle',650)+txt(X(v)+(v<w?-11:11),Y(L(v))+4,'w′ = '+fmt(v),green,12,v<w?'end':'start',650)
+   txt(X(w),Y(L(w))-12,'w = '+fmt(w),blue,12,'middle',650)+txt(X(v)+(v>2?-11:11),Y(L(v))+4,'w′ = '+fmt(v),green,12,v>2?'end':'start',650)
  }})+legend(['Before the step',blue,'dot'],['After one step',green,'dot'],['Slope at w = gradient',orange,'dash'])+
  note(`Gradient ${fmt(g)} · w′ = ${w} − ${e} × (${fmt(g)}) = ${tag(fmt(v,3))}. ${L(v)>L(w)?'The step overshot. Try a smaller rate.':g===0?'At the minimum.':'The new prediction is '+fmt(2*v,3)+'.'}`)
 })
@@ -207,7 +211,7 @@ lab('descent',[r('Start w',0,6,.6,.2),r('Step size η',0,1.2,.25,.05),r('Steps',
    a.slice(1).map((x,i)=>arrow(...P(a[i]),...P(x),orange,1.8,7)).join('')+
    a.map((x,i)=>`<circle cx="${P(x)[0]}" cy="${P(x)[1]}" r="${i===n?6.5:4.5}" fill="${i===n?green:i?orange:blue}" stroke="var(--card)" stroke-width="1.5"/>`+txt(P(x)[0],P(x)[1]-11,i,i===n?green:i?orange:blue,11.5,'middle',650)).join('')
  }})+legend(['Start · step 0',blue,'dot'],['Each update',orange],['Final weight',green,'dot'],['Minimum w = 3',muted,'dash'])+
- note(a.map(x=>fmt(x,3)).join(' → ')+' · final loss '+tag(fmt((a[n]-3)**2,4))+'. Each step multiplies the distance to 3 by (1 − 2η) = '+fmt(1-2*e,2)+'. Try η above 1.')
+ note(a.map(x=>fmt(x,3)).join(' → ')+' · final loss '+tag(fmt((a[n]-3)**2,4))+'. Each step multiplies signed displacement by 1 − 2η = '+fmt(1-2*e,2)+' and distance by '+fmt(Math.abs(1-2*e),2)+'. Try η above 1.')
 })
 lab('chain',[r('x',1,5,3),r('w',-2,3,1),r('Target',0,8,4)],(x,w,y)=>{
  let z=x*w+2,g=2*(z-y)
@@ -251,7 +255,7 @@ lab('dense',[r('Features',2,16,6),r('Units',1,10,4),r('Batch size',1,64,16)],(f,
 routes('fit','Method',[['compile','Optimizer→Loss→Metrics','Configures learning. No batch has run.'],['fit','Training data→Update weights→Validate→History','One update per ordinary batch. History contains scores over epochs.'],['evaluate','Labeled data→Fixed model→Metric values','Targets are required for supervised scores.'],['predict','Inputs only→Fixed model→Probabilities or values','No labels required. Turn outputs into decisions separately.']],1)
 lab('binary',[r('Probability of positive',.01,.99,.7,.01),pick('True label','0 · negative|1 · positive',1)],(p,y)=>{
  const loss=-Math.log(y?p:1-p),xs=seq(99,i=>(i+1)/100)
- return bars(['Negative','Positive'],[1-p,p],1,pct,y)+plot({x:[0,1],y:[0,4.8],xLabel:'Predicted probability p of the positive class',yLabel:'Loss',h:220,xf:v=>fmt(v,2),alt:'Binary cross-entropy against predicted probability',body:(X,Y)=>
+ return bars(['Negative','Positive'],[1-p,p],1,pct,y)+plot({x:[0,1],y:[0,4.8],xLabel:'Positive-class probability p',yLabel:'Loss',h:220,xf:v=>fmt(v,2),alt:'Binary cross-entropy against predicted probability',body:(X,Y)=>
   line(X(.5),Y(0),X(.5),Y(4.8),muted,1,'3 3')+txt(X(.5)+6,Y(4.5),'threshold 0.5',muted,11,'start')+
   path(xs.map(a=>[X(a),Y(-Math.log(a))]),y?blue:faint,y?2.6:1.5,y?'':'4 4')+path(xs.map(a=>[X(a),Y(-Math.log(1-a))]),y?faint:blue,y?1.5:2.6,y?'4 4':'')+
   line(X(p),Y(0),X(p),Y(loss),orange,1.2,'2 3')+dot(X(p),Y(loss),6,orange)+txt(X(p)+(p>.5?-10:10),Y(loss)-8,fmt(loss,3),orange,12.5,p>.5?'end':'start',650)})+
@@ -265,15 +269,15 @@ lab('regress',[r('Last prediction ($100k)',1,9,6,.25)],v=>{
 })
 lab('folds',[r('Fold count',3,6,4)],k=>times(k,i=>strip(seq(k,j=>i===j?'Validate':'Train'),[i],orange))+note('Each row is a fresh model. Each column is a fixed subset of the 480 development examples. '+tag(480-480/k)+' train per round, '+480/k+' validate.'))
 lab('curves',[r('Epoch',1,20,12),pick('Model','Too small|High capacity|Regularized',1)],(n,m)=>{
- let a=seq(20,i=>.7*Math.exp(-i/4)+[.58,.04,.15][m]),b=a.map((x,i)=>x+.04+[.02,.0038,.0007][m]*Math.max(0,i-4)**2),k=b.indexOf(Math.min(...b))
- return chart([['Training',a],['Validation',b]],0,1.4,'Epoch','Loss',n-1)+note(`Illustrative run · epoch ${n} losses ${fmt(a[n-1],3)} / ${fmt(b[n-1],3)} · best validation at ${tag(k+1)}.`)
+ let a=seq(20,i=>.7*Math.exp(-i/4)+[.58,.04,.15][m]),b=a.map((x,i)=>x+.04+[0,.0038,.0007][m]*Math.max(0,i-4)**2),k=b.indexOf(Math.min(...b))
+ return chart([['Training',a],['Validation',b]],0,Math.max(...a,...b)*1.08,'Epoch','Loss',n-1)+note(`${['Underfitting · both losses plateau high','Overfitting · the losses diverge','Regularization · the gap grows more slowly'][m]}. Illustrative run · epoch ${n} losses ${fmt(a[n-1],3)} / ${fmt(b[n-1],3)} · best validation at ${tag(k+1)}.`)
 })
 lab('manifold',[r('Query location',0,100,48),r('Examples',4,24,8)],(x,n)=>{
  const f=u=>Math.sin(u/16),out=x<15||x>85
  return plot({x:[0,100],y:[-1.5,1.7],yt:[],xLabel:'Position along the data manifold',h:210,alt:'Samples along a curved manifold',body:(X,Y,{M,h})=>
   rect(X(15),M.t,X(85)-X(15),h-M.t-M.b,blue,.07)+txt(X(50),M.t+14,'covered by training examples',blue,11.5,'middle',650)+
   path(seq(101,u=>[X(u),Y(f(u))]),'var(--line)',5)+times(n,j=>dot(X(15+70*j/(n-1)),Y(f(15+70*j/(n-1))),4.5))+
-  `<circle cx="${X(x)}" cy="${Y(f(x))}" r="8" fill="${orange}" stroke="var(--card)" stroke-width="2"/>`+txt(X(x),Y(f(x))+25,'query',orange,12,'middle',700)})+
+  `<circle cx="${X(x)}" cy="${Y(f(x))}" r="8" fill="${orange}" stroke="var(--card)" stroke-width="2"/>`+txt(X(x),Y(f(x))+22,'query',orange,12,x>88?'end':'middle',700)})+
  note('Blue examples span 15 to 85. '+tag(out?'Extrapolation beyond training support':'Interpolation within the observed range',orange)+'. '+(out?'Nothing nearby constrains the model here.':'Nearby examples on the same curve constrain the prediction.'))
 })
 lab('split',[pick('Split rule','Random images|By patient|By time')],m=>cap('Each letter is a patient. Read across time.')+strip('AABBCCAADDEE'.split(''),[[1,4,10],[2,3,8,9],[8,9,10,11]][m],orange)+note(['Orange validation examples share patient identities with training.','All images of B and D are held out.','The latest observations are held out. Avoid windows that leak targets across the cutoff.'][m]))
@@ -283,7 +287,8 @@ lab('regular',[r('Weight w',-3,3,2,.25),r('Penalty λ',0,1,.2,.05),r('Dropout ra
 lab('sampling',[r('Line B in training (%)',0,100,10)],p=>bars(['Train · line B','Live · line B'],[p,60],100,x=>x+'%')+note('Illustrative factory mix · '+Math.abs(p-60)+' percentage points apart. Even a matching proportion does not guarantee matching lighting or labels.'))
 lab('metrics',[r('Threshold',.05,.95,.5,.05),r('Cost per miss',1,10,5)],(t,c)=>{
  let a=[.93,.89,.77,.72,.63,.58,.51,.46,.42,.39,.33,.24,.17,.12,.07],y=[0,1,3,7,9],tp=y.filter(i=>a[i]>=t).length,n=a.filter(x=>x>=t).length,fp=n-tp,fn=y.length-tp
- return cap('Sorted by score · D = defective · highlighted = flagged')+strip(a.map((x,i)=>y.includes(i)?'D':'–'),seq(n))+bars(['Precision','Recall'],[n?tp/n:0,tp/y.length],1,(x,i)=>!i&&!n?'—':pct(x))+note(`TP ${tp} · FP ${fp} · FN ${fn} · cost = ${c} × ${fn} + ${fp} = ${tag(c*fn+fp)}`)
+ const wins=sum(y.map((idx,k)=>a.length-y.length-(idx-k))),pairs=y.length*(a.length-y.length)
+ return cap('Sorted by score · D = defective · highlighted = flagged')+strip(a.map((x,i)=>y.includes(i)?'D':'–'),seq(n))+bars(['Precision','Recall'],[n?tp/n:0,tp/y.length],1,(x,i)=>!i&&!n?'—':pct(x),-1,null,percentTick)+note(`TP ${tp} · FP ${fp} · FN ${fn} · cost = ${c} × ${fn} + ${fp} = ${tag(c*fn+fp)}. ROC point (FPR, TPR) = (${fmt(fp/(a.length-y.length))}, ${fmt(tp/y.length)}). Across all thresholds, AUC = ${wins}/${pairs} = ${tag(fmt(wins/pairs))}.`)
 })
 lab('missing',[pick('New value','Missing|10|14|20')],i=>{let x=[12,10,14,20][i];return cap('Training mean 12 · standard deviation 2')+flow([i?x:'Missing','Fill → '+x,'z = '+(x-12)/2,'Missing bit '+ +!i],2)+note('The stored training constants are fixed. A true measurement of 12 would also give z = 0 but its missing bit would be 0.')})
 lab('experiment',[pick('Candidate','Heuristic|Small model|Large model|Regularized',2)],i=>bars(['Training','Validation','Gap'],[[.72,.72,0],[.83,.8,.03],[.99,.78,.21],[.92,.87,.05]][i],1,pct)+note(['Example baseline · compare every model on the same split.','There is useful signal above the baseline.','Highest training accuracy, with a 21-point gap.','Best validation result among these four illustrative candidates.'][i]))
@@ -310,15 +315,22 @@ lab('stride',[r('Input side',5,16,8),r('Kernel',2,5,3),r('Stride',1,3,2),pick('P
  let m=p?Math.ceil(n/s):Math.floor((n-k)/s)+1,a=p?Math.max(0,(m-1)*s+k-n):0,b=Math.floor(a/2)
  return row(board(n+a,n+a,(x,y,u)=>tile(x,y,u,x<k&&y<k?orange:blue,x<b||y<b||x>=n+b||y>=n+b?.15:.72),Math.min(22,185/(n+a))),'→',board(m,m,(x,y,u)=>tile(x,y,u,x+y?blue:orange,.8),Math.min(22,185/m)))+note(`Faint cells = padding (${b} before, ${a-b} after). First window in orange. floor((${n} + ${a} − ${k}) / ${s}) + 1 = ${tag(m+' per side')}.`)
 })
-lab('pool',[pick('Operation','Max pool 2 × 2|Flatten|Global average')],m=>{
+lab('pool',[pick('Operation','Max pool 2 × 2|Flatten|Global average|MNIST comparison')],m=>{
+ if(m===3)return flow(['28²','26²','13²','11²','5²','3² × 256','256'],5)+flow(['28²','26²','24²','22² × 256','256'],3)+note('Two pools above, none below. Global averaging gives 256 features either way. Both have 372,234 parameters. The larger last map has '+tag(fmt(484/9,1)+'×')+' as many entries.')
  let a=[[1,2,0,1],[4,0,8,2],[3,6,1,5],[2,3,7,2]],b=[[[4,8],[6,7]],[a.flat()],[[+(sum(a.flat())/16).toFixed(2)]]][m]
  return row(matrix(a,m?[]:[4,6,9,14]),'→',m===1?strip(a.flat()):matrix(b,[],m?70:34))+note(['Outlined cells are the four local maxima. Output is 2 × 2 per channel.','All 16 values remain, in row order.','One mean per channel. Sum 47 divided by 16 = 2.9375.'][m])
 })
-lab('pipeline',[r('Stage',1,10,1)],v=>{
- let x=[180,178,89,87,43,41,20,18,9,7,1],d=[3,32,32,64,64,128,128,256,256,512,512],w=v%2?(9*d[v-1]+1)*d[v]:0,op=v===10?'Global average':v%2?'3 × 3 conv':'2 × 2 max pool'
- const side=s=>Math.round(9+40*Math.sqrt(s/180))
- return `<div class="pipe">${x.map((s,k)=>(k?`<span class="op ${k===v?'lit':''}">→</span>`:'')+cube(side(s),side(s),Math.round(1.6*Math.log2(d[k])),s+'² × '+d[k],k===v-1||k===v?orange:blue,k===v-1||k===v?1:.5)).join('')}</div>`+
- note('Stage '+v+' · '+tag(op,orange)+' · '+x[v-1]+'² × '+d[v-1]+' → '+x[v]+'² × '+d[v]+' · '+(w?'(9 × '+d[v-1]+' + 1) × '+d[v]+' = ':'')+tag(count(w)+' parameters')+'. Tutorial shape trace. Block depth grows with the channel count.')
+lab('pipeline',[r('Stage',1,11,1)],v=>{
+ const x=[180,178,89,87,43,41,20,18,9,7],d=[3,32,32,64,64,128,128,256,256,512,512,1]
+ const shape=k=>k<10?x[k]+'² × '+d[k]:'(B, '+d[k]+')'
+ const w=v===11?513:v%2?(9*d[v-1]+1)*d[v]:0,op=v===11?'Dense · sigmoid':v===10?'Global average':v%2?'3 × 3 conv':'2 × 2 max pool'
+ const side=k=>Math.round(9+40*Math.sqrt(x[k]/180))
+ return `<div class="pipe">${d.map((depth,k)=>{
+  const active=k===v-1||k===v
+  const block=k<10?cube(side(k),side(k),Math.round(1.6*Math.log2(depth)),shape(k),active?orange:blue,active?1:.5):`<div class="cube vector">${tag(shape(k),active?orange:muted)}${cap(k===10?'Average':'Sigmoid')}</div>`
+  return `<div class="pipe-step">${k?`<span class="op ${k===v?'lit':''}">→</span>`:''}${block}</div>`
+ }).join('')}</div>`+
+ note('Stage '+v+' · '+tag(op,orange)+' · '+(v===10?'(B, 7, 7, 512)':shape(v-1))+' → '+shape(v)+' · '+(v===11?'512 + 1 = ':w?'(9 × '+d[v-1]+' + 1) × '+d[v]+' = ':'')+tag(count(w)+' parameters')+'. '+(v>=10?'B is the batch size. Global averaging removes both spatial axes.':'Per image. Block depth indicates channels.'))
 })
 const six=['01110','10000','10000','11110','10001','10001','01110']
 lab('augment',[pick('Transform','Flip horizontally|Half turn|Shift right',1)],i=>{
@@ -328,18 +340,18 @@ lab('augment',[pick('Transform','Flip horizontally|Half turn|Shift right',1)],i=
 lab('transfer',[r('Training epochs',1,25,10),pick('Features','Cache once|Live augmentation',1)],(e,i)=>flow(i?['New view','Frozen Xception','Head']:['Same view','Save features','Head'],1)+bars(['Base passes','Head passes'],[i?e:1,e],e)+note('Full passes over training data. '+(i?'New views require new features.':'Cached features prevent changing the image view.')))
 routes('tune','Phase',[['Head only','Frozen base→New head→Update head','First teach the random classifier to use existing features.'],['Adapt upper blocks','Fixed early layers→Upper blocks + head→Small update','Recompile after changing trainability. Keep normalization stable.'],['Evaluate','Best checkpoint→Unseen examples→Compare errors','Compare with the head-only baseline. Inspect per-source changes, not just overall accuracy.']])
 lab('blocks',[r('Downsampling blocks',1,5,3)],n=>row(...seq(n+1,i=>{const s=128/2**i,c=16*2**i,z=Math.round(14+72*Math.sqrt(s/128));return (i?'<span class="op">→</span>':'')+cube(z,z,Math.round(2.6*Math.log2(c)),s+'² × '+c,i===n?orange:blue)}))+note('Illustrative hierarchy · resolution halves and width doubles at each block. Final map holds '+tag(count((128/2**n)**2*16*2**n))+' activations.'))
-lab('residual',[pick('Main branch','Same shape|Halve and widen',1),pick('Shortcut','Identity|1 × 1 projection',1)],(a,b)=>{
- const z=['32² × 32','16² × 64'],ok=a===b,M=148,S=46
+lab('residual',[pick('Main branch','Same shape|Halve and widen|Widen only',1),pick('Shortcut','Identity|Stride 2 projection|Stride 1 projection',1),pick('Projection bias','With bias|No bias')],(a,b,noBias)=>{
+ const z=['32² × 32','16² × 64','32² × 64'],ok=a===b,M=148,S=46
  const box=(x,y,w,t,sub,c)=>`<rect x="${x}" y="${y-23}" width="${w}" height="46" rx="9" fill="${c}" fill-opacity=".1" stroke="${c}" stroke-width="1.5"/>`+txt(x+w/2,y-3,t,ink,13,'middle',650)+txt(x+w/2,y+14,sub,muted,11.5)
  return wide(560,196,
   path([[50,M-23],[50,S],[160,S]],blue,1.8)+path([[352,S],[430,S],[430,M-19]],blue,1.8)+arrow(430,M-40,430,M-18,blue,1.8)+
   arrow(94,M,120,M,faint,1.6)+arrow(240,M,262,M,faint,1.6)+arrow(382,M,410,M,faint,1.6)+arrow(450,M,470,M,faint,1.6)+
-  box(6,M,88,'Input','32² × 32',muted)+box(122,M,118,a?'Conv 3×3, s=2':'Conv 3×3',z[a],orange)+box(264,M,118,'Conv 3×3',z[a],orange)+
-  box(162,S,190,b?'1×1 conv, stride 2':'Identity',z[b],blue)+
+  box(6,M,88,'Input','32² × 32',muted)+box(122,M,118,a===1?'Conv 3×3, s=2':'Conv 3×3',z[a],orange)+box(264,M,118,'Conv 3×3',z[a],orange)+
+  box(162,S,190,['Identity','1×1 conv, stride 2','1×1 conv, stride 1'][b],z[b],blue)+
   `<circle cx="430" cy="${M}" r="18" fill="${ok?green:orange}"/>`+txt(430,M+6,ok?'+':'!',card,19,'middle',700)+
   box(472,M,84,ok?'Output':'Mismatch',ok?z[a]:'cannot add',ok?green:orange)+txt(257,13,'Shortcut',blue,12,'middle',650)+txt(252,M+40,'Residual branch F(x)',orange,12,'middle',650),
   'Residual block with a main branch and a shortcut')+
- note(ok?'Both branches give '+z[a]+', so addition works element by element.'+(b?' The projection adds 32 × 64 + 64 = '+tag('2,112 weights')+'.':''):'The main branch gives '+z[a]+' but the shortcut gives '+z[b]+'. '+tag('Change the shortcut',orange)+' so its height, width and channels match.')
+ note(ok?'Both branches give '+z[a]+', so addition works element by element.'+(b?' The projection adds '+(noBias?'32 × 64 = '+tag('2,048 parameters')+' without bias.':'32 × 64 + 64 = '+tag('2,112 parameters')+' with bias.'):''):'The main branch gives '+z[a]+' but the shortcut gives '+z[b]+'. '+tag('Change the shortcut',orange)+' so its height, width and channels match.')
 })
 lab('bn',[r('Activation x',-2,8,4),pick('Statistics','Batch (μ 3, σ 2)|Moving (μ 1, σ 1)'),r('Scale γ',0,3,1,.25)],(x,i,g)=>{let z=(x-(i?1:3))/(i?1:2);return flow(['Input '+x,'Normalize '+z,'γ × z + 0.5',fmt(z*g+.5,3)],3)+note('One channel · β = 0.5 · ε omitted for arithmetic. Change statistics while keeping the same input.')})
 lab('separable',[r('Input channels',8,128,64,8),r('Output channels',8,256,64,8),r('Kernel',1,7,3,2)],(c,d,k)=>{
@@ -367,10 +379,10 @@ lab('cam',[pick('Class','Left object|Right object'),r('Other weight',-1,1,-.4,.1
  return row(fig((x,y)=>blob(x,y,3,6)),'× '+fmt(a)+' +',fig((x,y)=>blob(x,y,8,4)),'× '+fmt(b)+' →',fig((x,y)=>Math.max(0,a*blob(x,y,3,6)+b*blob(x,y,8,4)),1))+note('Two toy maps with class-specific gradient means. Orange shows the positive part of their weighted sum. Negative contributions can cancel evidence.')
 })
 const obj=(x,y)=>Math.hypot(x-5,y-5)<=3.4?1:Math.hypot(x-11,y-5)<=3.4?2:0
-lab('tasks',[pick('Output','Classification|Detection|Semantic mask|Instance masks',2)],i=>row(board(17,11,(x,y,s)=>{
+lab('tasks',[pick('Output','Classification|Detection|Semantic mask|Instance masks|Panoptic',2)],i=>row(board(17,11,(x,y,s)=>{
  let a=obj(x,y),box=x>=2&&x<=14&&y>=2&&y<=8&&(x===2||x===8||x===14||y===2||y===8)
- return tile(x,y,s,i===1&&box?orange:a?i===3&&a===2?green:blue:grid,a||i===1&&box?.85:.45)
-},17))+note(['Image label · object present. The two disks are the input scene.','Two detection boxes. Their corners include background.','Same-class pixels share a label. The two disks touch.','Different IDs preserve the two instances.'][i]))
+ return tile(x,y,s,i===1&&box?orange:a?i>=3&&a===2?green:blue:i===4?violet:grid,a||i===1&&box?.85:.45)
+},17))+note(['Image label · object present. The two disks are the input scene.','Two detection boxes. Their corners include background.','Same-class pixels share a label. The two disks touch.','Different IDs preserve the two instances.','Panoptic · blue and green are separate instances of one object class. Violet marks the ground class across the remaining pixels.'][i]))
 lab('trimap',[pick('Representation','Original mask|Sparse targets|Foreground only',1)],i=>row(board(15,9,(x,y,s)=>{let d=Math.hypot(x-7,y-4),a=d<3?0:d<4?2:1;return tile(x,y,s,[blue,muted,orange][a],i===2&&a!==0?.06:.3,i===2?+(a===0):a+1-i)},22))+note(i===2?'Foreground class 0 becomes a binary positive for this metric.':`${tag('Foreground '+(1-i))} · background ${2-i} · ${tag('contour '+(3-i),orange)}. Class IDs have no numerical ordering.`))
 lab('decoder',[r('Encoder reductions',1,4,3),r('Decoder expansions',1,4,3)],(e,d)=>{
  let n=Math.ceil(200/2**e),m=n*2**d
@@ -392,17 +404,58 @@ lab('prompt',[pick('Prompt','Point on left|Point on right|Box around both')],i=>
 },17)+note('Schematic prompt response. Highlighted pixels are one possible mask. An actual model can return several alternatives.'))
 function outline(x,y,w,h,c){return `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${c}" stroke-width="2.5"/>`}
 routes('detectors','Detector',[['Two-stage','Features→Propose regions→ROI features→Refine boxes','Region-specific refinement follows object proposal.'],['Single-stage','Features→Dense box and class heads→Filter','Every candidate is predicted from shared feature maps.'],['RetinaNet','Backbone→Feature pyramid→Dense heads→Filter','Several resolutions provide different object scales.']])
-lab('letter',[r('Original width',200,800,800,100),r('Original height',200,800,400,100)],(w,h)=>{
- let m=Math.max(w,h),a=(m-w)/2,b=(m-h)/2,s=180/m
- return svg(340,200,rect(80,10,180,180,grid)+rect(80+a*s,10+b*s,w*s,h*s,blue,.28)+outline(80+(a+50)*s,10+(b+50)*s,100*s,100*s,orange)+txt(40,104,'Pad',muted)+txt(300,104,'Pad',muted),'Padded image and transformed box')+note('Blue = original image. Box (50,50,100,100) → ('+[a+50,b+50,100,100].map(x=>fmt(x/m,3)).join(', ')+'). Offset before scaling = ('+a+', '+b+').')
+lab('letter',[r('Original width',200,800,800,100),r('Original height',200,800,400,100),pick('Image transform','Center pad|Center crop')],(w,h,crop=0)=>{
+ const m=Math.max(w,h),a=(m-w)/2,b=(m-h)/2,s=180/m
+ const label=[a+50,b+50,100,100].map(v=>v/m)
+ const original=rect(80+a*s,10+b*s,w*s,h*s,blue,.28)
+ const padLabels=a?txt(40,104,'Pad',muted)+txt(300,104,'Pad',muted):b?txt(170,14+b*s/2,'Pad',muted,11)+txt(170,194-b*s/2,'Pad',muted,11):''
+ const box=outline(80+label[0]*180,10+label[1]*180,label[2]*180,label[3]*180,orange)
+ if(!crop)return svg(340,200,rect(80,10,180,180,grid)+original+box+padLabels,'Padded image and transformed box')+
+  note('Blue = original image. Box (50,50,100,100) → ('+label.map(x=>fmt(x,4)).join(', ')+'). Offset before scaling = ('+a+', '+b+'). At 448², xywh = ('+label.map(x=>fmt(x*448,2)).join(', ')+').')
+ // The crop keeps the centered square of side min(w,h). Clip the object to that square.
+ const side=Math.min(w,h),dx=(w-side)/2,dy=(h-side)/2
+ const clip=x=>Math.min(side,Math.max(0,x))/side
+ const left=clip(50-dx),top=clip(50-dy),width=clip(150-dx)-left,height=clip(150-dy)-top
+ const visible=width*height>0
+ const kept=visible?rect(80+180*left,10+180*top,180*width,180*height,green,.75):''
+ const result=visible?'Visible xywh = ('+[left,top,width,height].map(x=>fmt(x*448,2)).join(', ')+').':'The entire object was cropped out.'
+ return svg(340,200,rect(80,10,180,180,blue,.22)+kept+box,'Center crop with the original padded label overlaid')+
+  legend(['Unchanged padded label',orange,'box'],['Visible object',green,'box'])+
+  note('The crop keeps x in ['+dx+', '+(dx+side)+') and y in ['+dy+', '+(dy+side)+'). '+result+' '+(w===h?'Both transforms agree on a square.':'This label no longer matches. Pad the image or recompute and filter the boxes.'))
 })
-lab('yolo',[r('Left x',0,.9,.2,.01),r('Top y',0,.8,.3,.01)],(x,y)=>{
- let u=+(6*(x+.05)).toFixed(4),v=+(6*(y+.1)).toFixed(4),i=Math.floor(u),j=Math.floor(v)
- return row(svg(238,238,rect(24+i*35,24+j*35,35,35,blue,.26)+times(7,k=>line(24+35*k,24,24+35*k,234)+line(24,24+35*k,234,24+35*k)+ (k<6?txt(41+35*k,15,k,muted)+txt(11,46+35*k,k,muted):''))+outline(24+210*x,24+210*y,21,42,orange)+dot(24+35*u,24+35*v,4,orange),'Center and assigned grid cell'),'<div>'+cap('Center × 6')+tag('('+fmt(u)+', '+fmt(v)+')',orange)+cap('Column · row')+tag(i+' · '+j)+cap('Local u · v')+tag(fmt(u-i)+' · '+fmt(v-j))+'</div>')+note(`B[${j}, ${i}] = [${fmt(u-i)}, ${fmt(v-j)}, 0.1, 0.2, 1]. Slide the box across a boundary and watch the offset wrap.`)
+// Use hundredths for endpoints so a box ending on a grid line never spills into the next cell.
+function gridTargets(x,y,second){
+ const boxes=[[Math.round(x*100),Math.round(y*100),10,20]]
+ if(second)boxes.push([21,36,8,8])
+ const classes=seq(36,()=>0),owners=seq(36,()=>0)
+ const centers=boxes.map(([left,top,w,h],k)=>{
+  for(let r=Math.floor(top*6/100);r*100<(top+h)*6;r++)
+   for(let c=Math.floor(left*6/100);c*100<(left+w)*6;c++)classes[6*r+c]=k+1
+  const u=(left+w/2)*6/100,v=(top+h/2)*6/100,c=Math.floor(u),r=Math.floor(v)
+  return {r,c,slot:r*6+c,values:[u-c,v-r,w/100,h/100,1]}
+ })
+ centers.forEach(({slot},k)=>{classes[slot]=owners[slot]=k+1})
+ return {boxes,classes,owners,centers}
+}
+lab('yolo',[r('Left x',0,.9,.2,.01),r('Top y',0,.8,.3,.01),pick('Objects','A only|Add B last')],(x,y,second)=>{
+ const {boxes,classes,owners,centers}=gridTargets(x,y,second)
+ const gridView=(cells,title)=>cap(title)+svg(224,224,times(6,k=>txt(39+33*k,14,k,muted)+txt(10,43+33*k,k,muted))+
+  cells.map((id,k)=>{
+   const x=22+33*(k%6),y=22+33*Math.floor(k/6),color=[grid,blue,green][id]
+   return rect(x,y,32,32,color,id?.25:.35)+txt(x+16,y+21,['·','A','B'][id],id?ink:muted)
+  }).join('')+boxes.map(([x,y,w,h],k)=>outline(22+x*1.98,22+y*1.98,w*1.98,h*1.98,k?green:blue)).join(''),title,'target-grid')
+ const a=centers[0],collision=second&&a.slot===centers[1].slot,unowned=classes.filter((id,k)=>id&&!owners[k]).length
+ return pair(gridView(classes,'Class · footprint'),gridView(owners,'Box · center only'))+
+ note('Zero-based [row, column] · dots are zeros. A center × 6 = ('+fmt(a.c+a.values[0])+', '+fmt(a.r+a.values[1])+'). '+
+ centers.map(({r,c,slot,values},k)=>owners[slot]===k+1?tag('Box['+r+', '+c+'] = ['+values.map(v=>fmt(v)).join(', ')+']',k?green:blue):'').filter(Boolean).join(' · ')+'.'+
+ (collision?' Collision! B replaces A’s box and center class.':'')+` ${unowned} foreground class ${unowned===1?'cell has':'cells have'} zero occupancy.`)
 })
-lab('boxloss',[pick('Target','Empty|Occupied',1),r('Predicted confidence',0,1,.6,.05),r('IoU',0,1,.8,.05)],(q,c,v)=>{
+lab('boxloss',[pick('Target','Empty|Occupied',1),r('Raw confidence',-.5,1.5,.6,.05),pick('IoU example','Use slider|Decode offsets'),r('IoU',0,1,.8,.05,state=>!state[2]),r('Local offset gap',0,.9,.3,.05,state=>state[2])],(q,c,mode,v,gap)=>{
+ const iou=dx=>Math.max(0,.2-dx)/(.2+dx)
+ if(mode)v=iou(gap/6)
  let a=q*.1,b=(q?1:.5)*(c-q*v)**2
- return bars(['Coordinate loss','Confidence loss'],[a,b],Math.max(.12,b),x=>fmt(x,4))+note('Example raw squared coordinate error 0.02 · target confidence '+fmt(q*v)+' · box loss '+tag(fmt(a+b,4))+'. Classification loss is separate.')
+ const units=mode?note('Equal widths 0.2 and aligned vertical spans. Divide the local gap by 6 to get '+tag(fmt(gap/6,4))+' in image units. IoU = '+tag(fmt(v,4),green)+'. Mixing units would give '+tag(fmt(iou(gap),4),orange)+'.'):note('The IoU slider sets overlap directly. Select Decode offsets to calculate it from geometry.')
+ return units+bars(['Coordinate loss','Confidence loss'],[a,b],Math.max(.12,b),x=>fmt(x,4))+note('Example raw squared coordinate error 0.02 · target confidence '+fmt(q*v)+' · box loss '+tag(fmt(a+b,4))+'. Class loss still applies. The linear head can predict confidence outside [0, 1].')
 })
 lab('iou',[r('Horizontal offset',0,110,30,5),r('Vertical offset',0,70,10,5),r('Match cutoff',.3,.9,.5,.05)],(x,y,t)=>{
  let a=Math.max(0,100-x)*Math.max(0,60-y),b=12000-a,v=a/b,w=Math.min(460,plotWidth())
@@ -415,10 +468,11 @@ lab('iou',[r('Horizontal offset',0,110,30,5),r('Vertical offset',0,70,10,5),r('M
 })
 lab('pyramid',[r('Object side (px)',8,128,24,8)],d=>row(...[8,16,32].map(s=>'<div>'+cap('Stride '+s)+board(128/s,128/s,(x,y,u)=>tile(x,y,u,x*s<d&&y*s<d?blue:grid),s*.95)+cap(fmt(d/s)+' cells across')+'</div>'))+note('Same 128-pixel image on three feature levels. Blue marks cells touched by a top-left object. A fraction of a cell is difficult to localize.'))
 
-routes('timekind','Goal',[['Forecast','History through t→Model→Value at t+24','Future measured weather cannot enter the model.'],['Classify','Whole activity trace→Encoder→Running or walking','Both directions are available for completed sequences.'],['Detect anomaly','Expected pattern→Compare observation→Flag surprise','A deviation should be judged against normal variation at this time.']])
-lab('window',[r('Hourly observations',12,144,120,6),r('Horizon (hours)',1,48,24)],(n,h)=>{
- let a=6*(n-1),b=a+6*h,x=24+390*a/b
- return wide(438,136,rect(24,47,x-24,35,blue,.12)+line(24,65,414,65,grid,2)+times(n,i=>dot(24+390*6*i/b,65,Math.min(3,130/n),blue))+dot(414,65,5,orange)+txt(24,102,'0',muted)+txt(x,33,'Last '+a,blue,13,x>330?'end':'middle')+txt(414,106,'Target '+b,orange,13,'end')+txt((24+x)/2,127,n+' readings',muted),'Hourly input window and forecast horizon in raw indices')+note(`Delay = 6 × (${n} − 1 + ${h}) = ${tag(b+' raw intervals')} · last observation ${a} + gap ${6*h}.`)
+routes('timekind','Goal',[['Forecast','History through t→Model→Value at t+24','Future measured weather cannot enter the model.'],['Classify','Whole activity trace→Encoder→Running or walking','Both directions are available for completed sequences.'],['Detect anomaly','Expected pattern→Compare observation→Flag surprise','A deviation should be judged against normal variation at this time.'],['Detect event','Audio stream→Scan windows→Wake word at t','Locate a known event. It may be common and perfectly normal.']])
+lab('window',[r('Hourly observations',12,144,120,6),r('Horizon (hours)',1,48,24),pick('Partition','Training|Validation'),pick('Last window','Input cutoff|Strict label cutoff')],(n,h,part,strict)=>{
+ const a=6*(n-1),b=a+6*h,x=24+390*a/b,end=[210225,315337][part],start=end-1-(strict?b:a)
+ return wide(438,136,rect(24,47,x-24,35,blue,.12)+line(24,65,414,65,grid,2)+times(n,i=>dot(24+390*6*i/b,65,Math.min(3,130/n),blue))+dot(414,65,5,orange)+txt(24,102,'0',muted)+txt(x,33,'Last '+a,blue,13,x>330?'end':'middle')+txt(414,106,'Target '+b,orange,13,'end')+txt((24+x)/2,127,n+' readings',muted),'Hourly input window and forecast horizon in raw indices')+note(`Delay = 6 × (${n} − 1 + ${h}) = ${tag(b+' raw intervals')} · last observation ${a} + gap ${6*h}.`)+
+ note(`Next period starts at ${count(end)}. Last start ${count(start)} → last input ${count(start+a)} → label ${tag(count(start+b),strict?green:orange)}. ${strict?'All targets stay inside this period.':count(6*h)+' labels cross the boundary at unit stride.'}`)
 })
 lab('forecast',[r('Forecast for tomorrow (°C)',5,25,12)],p=>{let a=[12,14,11,15,17,18,16],b=[...a.slice(0,6),p];return chart([['Observed',a],['Forecast at day 7',b]],5,25,'Day','°C',6)+note('Last observed 18 °C · actual 16 °C · persistence error 2 °C · your absolute error '+tag(Math.abs(p-16)+' °C')+'. Synthetic example.')})
 lab('rnn',[r('Recurrent weight',-1,1,.7,.1),r('Time step',1,6,4)],(u,t)=>{
@@ -452,9 +506,9 @@ lab('gates',[r('Forget f',0,1,.8,.05),r('Input i',0,1,.5,.05),r('Output o',0,1,.
  note('c = '+fmt(f)+' × 2 + '+fmt(i)+' × (−0.4) = '+tag(fmt(c,3))+' · h = '+fmt(o)+' × tanh(c) = '+tag(fmt(hv,3),orange)+'. Close the output gate to hide the stored cell. Close the input gate and set forget to 1 to preserve it unchanged.')
 })
 lab('birnn',[r('Prediction time',1,8,5),pick('Task','Online at this step|After the full window')],(t,i)=>cap('Forward →')+strip(seq(8,k=>k+1),seq(t))+cap('← Backward')+strip(seq(8,k=>k+1),seq(9-t,k=>k+t-1),i||t===8?green:orange)+note(i||t===8?'All highlighted observations are available at the decision time.':(8-t)+' later observations would leak into an online decision at step '+t+'.'))
-lab('token',[pick('Input','Great film!|GREAT film!|Strange film!'),pick('Encoding','Characters|Words|IDs with padding',2)],(i,j)=>{
- let s=['Great film!','GREAT film!','Strange film!'][i].toLowerCase().slice(0,-1),a=[s.split('').map(x=>x===' '?'␣':x),s.split(' '),[i===2?1:2,3,0,0]][j]
- return strip(a,[0])+note('Lowercase and remove punctuation. Toy vocabulary · 0 padding, 1 unknown, 2 great, 3 film. Compare “GREAT” and “Strange”.')
+lab('token',[pick('Input','Great film!|GREAT film!|Strange film!'),pick('Encoding','Characters|Words|IDs with padding|Handmade IDs',2)],(i,j)=>{
+ let s=['Great film!','GREAT film!','Strange film!'][i].toLowerCase().slice(0,-1),a=[s.split('').map(x=>x===' '?'␣':x),s.split(' '),[i===2?1:2,3,0,0],[i===2?0:1,2]][j]
+ return strip(a,[0])+note(j===3?'Handmade toy dictionary · unknown 0, great 1, film 2. No padding here.': 'Lowercase and remove punctuation. Toy vocabulary · 0 padding, 1 unknown, 2 great, 3 film. Compare “GREAT” and “Strange”.')
 })
 lab('bpe',[r('Pair merges',0,5,2)],n=>{
  let data=['low','low','lower','lowest','slow'].map(w=>[...w]),steps=[]
@@ -470,16 +524,16 @@ lab('bag',[pick('Encoding','Unigrams|Unigrams + bigrams',1)],i=>{
  let v=['cats','chase','dogs','cats chase','chase dogs','dogs chase','chase cats'].slice(0,i?7:3)
  return ['cats chase dogs','dogs chase cats'].map(t=>cap(t)+strip(v,v.flatMap((q,j)=>t.includes(q)?[j]:[]))).join('')+note(i?'Highlighted pairs separate these two examples. Long-range order can still disappear.':'Both binary vectors are identical. No downstream classifier can distinguish these inputs.')
 })
-lab('sequence',[r('Length',100,1000,600,100),r('Vocabulary',5000,50000,30000,5000),r('Embedding width',32,256,64,32)],(t,v,d)=>bars(['One-hot','Embedding'],[v*t,d*t],v*t,x=>fmt(x*4/1e6,3)+' MB')+note('Dense float32 activations per sample · '+tag(fmt(v/d,1)+'×')+' as many entries in one-hot. Excludes the embedding table, IDs and other layers.'))
+lab('sequence',[r('Length',100,1000,600,100),r('Vocabulary',5000,50000,30000,5000),r('Embedding width',32,256,64,32)],(t,v,d)=>bars(['One-hot','Embedding'],[v*t*4/1e6,d*t*4/1e6],v*t*4/1e6,x=>fmt(x,3)+' MB')+note('Dense float32 activations per sample · '+tag(fmt(v/d,1)+'×')+' as many entries in one-hot. Separate from activations, a dense identity used by the one-hot lookup would take '+tag(fmt(4*v*v/1e9,2)+' GB')+' and the embedding table '+tag(fmt(4*v*d/1e6,2)+' MB')+'.'))
 lab('embedding',[pick('Token','great|nice|bad|long')],i=>{
  const a=[[.74,.48],[.58,.68],[-.78,.45],[-.28,-.6]],names=['great','nice','bad','long'],cos=(p,q)=>(p[0]*q[0]+p[1]*q[1])/Math.hypot(...p)/Math.hypot(...q),w=Math.min(360,plotWidth()),t=[-1,-.5,0,.5,1]
  return pair(plot({w,h:Math.round(w*.88),x:[-1.05,1.05],y:[-1.05,1.05],xt:t,yt:t,xf:v=>fmt(v,1),yf:v=>fmt(v,1),xLabel:'Dimension 1',yLabel:'Dimension 2',m:{l:38},alt:'Toy 2D token embeddings',
-  body:(X,Y)=>a.map((p,j)=>arrow(X(0),Y(0),X(p[0]),Y(p[1]),j===i?orange:blue,j===i?2.6:1.5,8)+txt(X(p[0])+(p[0]>0?9:-9),Y(p[1])+(p[1]>0?-7:15),names[j],j===i?orange:blue,13,p[0]>0?'start':'end',650)).join('')}),
+  body:(X,Y)=>a.map((p,j)=>arrow(X(0),Y(0),X(p[0]),Y(p[1]),j===i?orange:blue,j===i?2.6:1.5,8)+txt(X(p[0])+(p[0]>0?9:-9),Y(p[1])+(p[1]>0?-10:15),names[j],j===i?orange:blue,13,j===0?'middle':p[0]>0?'start':'end',650)).join('')}),
   cap('Cosine similarity to “'+names[i]+'”')+dbars(names,a.map(p=>cos(a[i],p)),v=>fmt(v,2),i))+
- note('ID '+(i+2)+' → row ['+a[i].map(v=>fmt(v,2)).join(', ')+']. Toy coordinates. Similar directions give cosine near 1; opposite usage points the other way.')
+ note('ID '+(i+2)+' → row ['+a[i].map(v=>fmt(v,2)).join(', ')+']. Toy coordinates. Opposite directions give cosine −1. Antonyms can occur in similar contexts and have similar embeddings.')
 })
 const words='a very bright small bird crossed the green field'.split(' ')
-lab('cbow',[r('Context each side',1,4,4)],k=>strip(words.map((w,j)=>j===4?'?':w),seq(9).filter(j=>j!==4&&Math.abs(j-4)<=k))+flow([2*k+' embeddings','Mean vector','Predict “bird”'],1)+note('Only highlighted words enter the mean. Changing their order leaves that average unchanged.'))
+lab('cbow',[r('Context each side',1,4,4)],k=>strip(words.map((w,j)=>j===4?'?':w),seq(9).filter(j=>j!==4&&Math.abs(j-4)<=k))+flow([2*k+' embeddings','Mean vector','Predict “bird”'],1)+note('Only highlighted words enter the mean. Changing their order leaves that average unchanged. For one possible word out of V, use a V-way softmax.'))
 lab('shift',[r('Position',1,5,3)],t=>{
  let a='to be or not to be'.split(' ')
  return cap('Input · accessible prefix')+strip(a.slice(0,-1),seq(t))+cap('Shifted labels · current target')+strip(a.slice(1),[t-1],orange)+note('The distribution after “'+a.slice(0,t).join(' ')+'” is scored against “'+a[t]+'”.')
@@ -506,7 +560,7 @@ lab('causal',[pick('Attention','Encoder self|Decoder self|Cross',1),r('Query row
  legend(['Visible key',blue,'box'],['Masked (score set to −∞)',faint,'box'])+
  note('Query “'+tgt[q-1]+'” can access '+tag((i===1?q:n)+' of '+n)+' '+(i===2?'source':'sequence')+' positions. Rows are queries. This shows visibility, not attention strength.')
 })
-routes('bert','Pretraining objective',[['Masked encoder','The [mask] sleeps→Both directions→cat','A bidirectional contextual representation can use “sleeps” to fill the gap.'],['Causal decoder','The cat→Prefix only→sleeps','The next word cannot be consulted until it has been predicted.'],['IMDb transfer','Review + mask→RoBERTa→Pooled features→Sentiment','Reuse the exact preset’s vocabulary and special tokens. The mask here hides padding.',2]])
+routes('bert','Pretraining objective',[['Masked encoder','The [mask] sleeps→Both directions→cat','A bidirectional contextual representation can use “sleeps” to fill the gap.'],['Causal decoder','The cat→Prefix only→sleeps','The next word cannot be consulted until it has been predicted.'],['IMDb transfer','Review + mask→RoBERTa→First token→Sentiment','Reuse the exact preset’s vocabulary and special tokens. The mask here hides padding.',2]])
 lab('gpt',[r('Warmup length',100,2000,1000,100),r('Optimizer step',0,2000,500,50)],(w,t)=>{
  const lr=s=>Math.min(1,s/w)
  return plot({x:[0,2000],y:[0,1.08],yt:[0,.25,.5,.75,1],yf:v=>Math.round(v*100)+'%',xLabel:'Optimizer step',yLabel:'Learning rate, share of peak',h:220,alt:'Linear warmup schedule',body:(X,Y,{M,h})=>
@@ -514,15 +568,18 @@ lab('gpt',[r('Warmup length',100,2000,1000,100),r('Optimizer step',0,2000,500,50
   line(X(t),Y(0),X(t),Y(lr(t)),muted,1,'3 3')+`<circle cx="${X(t)}" cy="${Y(lr(t))}" r="6" fill="${orange}" stroke="var(--card)" stroke-width="2"/>`})+
  note('Step '+t+' · '+tag(pct(lr(t)))+' of peak. Example linear warmup followed by a constant rate. Small early steps protect randomly initialized attention layers.')
 })
-lab('sample',[r('Temperature',.1,2.5,1,.1),r('Top k',1,5,4)],(t,k)=>{
- let p=softmax([3,2.7,1.8,1,.4].map((x,j)=>j<k?x/t:-Infinity))
- return bars(['river','road','train','moon','cup'],p,1,pct)+note('Toy next-token logits [3, 2.7, 1.8, 1, 0.4]. Greedy still chooses “river”. Top-k renormalizes only the retained scores.')
+lab('sample',[r('Temperature',.1,2.5,1,.1),pick('Filter','Top k|Top p'),r('Top k',1,5,4,1,state=>!state[1]),r('Top p',.05,1,.9,.05,state=>state[1])],(t,mode,k,cutoff)=>{
+ const logits=[3,2.7,1.8,1,.4].map(x=>x/t),raw=softmax(logits)
+ let keep=mode?1:k
+ while(mode&&keep<raw.length&&sum(raw.slice(0,keep))<cutoff)keep++
+ const p=softmax(logits.map((x,j)=>j<keep?x:-Infinity))
+ return bars(['river','road','train','moon','cup'],p,1,pct)+note('Toy next-token logits [3, 2.7, 1.8, 1, 0.4]. Retained '+keep+(keep===1?' token':' tokens')+' with '+tag(pct(sum(raw.slice(0,keep))))+' of the original probability. Bars show renormalized probabilities. Only the selected filter applies.')
 })
 lab('lora',[r('Rank',1,64,8),pick('Width','128|512|2048',1)],(r,i)=>{
  let d=128*4**i,S=112,k=Math.max(3,Math.round(S*r/d))
  const box=(w,h,c,t,sub)=>`<div class="cube">${svg(w+3,h+3,`<rect x="1.5" y="1.5" width="${w}" height="${h}" rx="3" fill="${c}" fill-opacity=".16" stroke="${c}" stroke-width="1.5"/>`,t)}${cap('<b>'+t+'</b><br>'+sub)}</div>`
  return row(box(S,S,muted,'Frozen W',d+' × '+d),'<span class="op"><b>+</b></span>',box(k,S,orange,'A',d+' × '+r),'<span class="op"><b>×</b></span>',box(S,k,orange,'B',r+' × '+d))+
- bars(['Full tune','Adapter'],[d*d,2*d*r],d*d,count,1)+note('Trainable weights for one square projection · '+tag(pct(2*r/d))+' of full tuning. Shapes are to scale: the adapter is a thin pair of matrices.')
+ bars(['Full tune','Adapter'],[d*d,2*d*r],d*d,count,1)+note('Trainable weights for one square projection · '+tag(pct(2*r/d))+' of full tuning. Schematic shapes. Thin rank dimensions are enlarged for visibility.')
 })
 routes('rlhf','Training signal',[['Demonstration','Prompt→Example response→Imitate','Supervised training predicts the reference response tokens.'],['Comparison','Prompt→Candidates A and B→Human ranking→Reward fit','A preference gives relative information, not a complete reference answer.',2],['Policy update','Sample answer→Reward − drift cost→Update policy','A proxy can favor verbose or plausible answers even when incorrect.']])
 lab('rag',[r('Passages retrieved',1,5,2)],k=>{
@@ -612,7 +669,7 @@ lab('analogy',[pick('Domain','Shapes|Digits|Words')],i=>{let a=[glyphs,['1','7',
 lab('synthesis',[r('Primitives',2,12,5),r('Program length',1,8,4)],(a,b)=>flow(seq(b,()=>a+' choices'))+note('Exactly '+b+' operations with repetition and no constraints · '+a+'<sup>'+b+'</sup> = '+tag(count(a**b))+' candidates. A learned ranking changes which are tried first.'))
 routes('overview','Explain to',[['A client','Examples→Prediction→Mistake→Adjustment','A separate batch of unfamiliar examples tests whether the adjustment helped.'],['An engineer','X→fθ(X)→Loss→∇θL→Optimizer','Gradients describe local sensitivity. The optimizer updates θ. Compare on a held-out set.',3],['An examiner','Define→Explain mechanism→Work example→State limit','Give a clear claim and its conditions. Use one numerical or shape check to support it.',2]])
 routes('workflow','Client needs',[['Reject flawed images','Image→Classification→Sigmoid→Threshold','Measure missed defects and false alarms at the chosen operating point.'],['Locate defects','Image→Detection→Boxes + scores→Match','Measure precision and recall with a declared localization threshold.'],['Measure damage area','Image→Segmentation→Mask→Area fraction','Measure foreground IoU and area error. A box includes undamaged pixels.']])
-routes('choose','Data structure',[['Fixed feature table','Features→Dense layers→Scalar or logits','Compare to a linear or tree baseline. Scale inputs using training statistics.'],['Local image texture','Image→ConvNet→Spatial features→Head','Weight sharing exploits repeated local patterns. Preserve spatial axes for masks.'],['Streaming sensor','New sample + state→GRU or LSTM→Next state','A compact state can be updated causally as each measurement arrives.'],['Full review','Tokens + positions→Encoder attention→Pool→Score','Distant tokens can interact directly. Compare accuracy, length cost and a bag baseline.']])
+routes('choose','Data structure',[['Fixed feature table','Features→Dense layers→Scalar or logits','Compare to a linear or tree baseline. Scale inputs using training statistics.'],['Local image texture','Image→ConvNet→Spatial features→Head','Weight sharing exploits repeated local patterns. Preserve spatial axes for masks.'],['Streaming sensor','New sample + state→GRU or LSTM→Next state','A compact state can be updated causally as each measurement arrives.'],['Full review','Tokens + positions→Encoder attention→Pool→Score','Distant tokens can interact directly. Compare accuracy, length cost and a bag baseline.'],['Generate text','Prefix→Causal decoder→Next-token distribution→Append','Sample repeatedly. Compare held-out token loss and human judgments.'],['Generate images','Noise + condition→Denoiser→Reverse steps→Image','Compare fidelity, diversity and cost at a fixed number of samples.']])
 lab('risk',[r('p95 budget (ms)',10,40,20)],t=>bars(['A · 94%','B · 93%'],[27,18],40,x=>x+' ms '+(x<=t?'✓':'×'))+note(t<18?'Neither fits the latency requirement.':t<27?'Only B meets latency. Check its error costs.':'Both fit. Test the stability and value of the extra accuracy.'))
 lab('practice',[pick('What changed?','Method only|More training steps|Method and more steps')],i=>pair(...['Reference','Candidate'].map((x,j)=>cap(x)+flow([j&&i!==1?'New method':'Baseline',j&&i!==0?'20 epochs':'10 epochs','Same holdout'],1)))+note(['One change. Repeat across seeds before drawing conclusions.','This tests the training budget under the same method.','Two things changed. Add a matched-budget control to isolate the method.'][i]))
 
@@ -626,7 +683,7 @@ lab('affine',[r('Rotation (degrees)',0,180,90,15),r('Right shift',0,3,2)],(d,s)=
    dot(...P([0,0]),3,muted)+dot(...P(p0),5,ink)+txt(P(p0)[0]-9,P(p0)[1]-9,'start (1, 2)',ink,11.5,'end',600)+
    `<circle cx="${P(b)[0]}" cy="${P(b)[1]}" r="7" fill="${blue}" stroke="var(--card)" stroke-width="2"/><circle cx="${P(v)[0]}" cy="${P(v)[1]}" r="7" fill="${orange}" stroke="var(--card)" stroke-width="2"/>`
  }})+legend(['Rotate, then shift → '+pt(b),blue],['Shift, then rotate → '+pt(v),orange])+
- note('Rotation turns about the origin (dashed arcs). Shifts are the straight arrows. '+(d===0||s===0?'With no rotation or no shift both orders land on the same point.':'The two endpoints are '+tag(fmt(Math.hypot(b[0]-v[0],b[1]-v[1]),2)+' apart')+', so the order of an affine map’s parts matters.'))
+ note('Rotation turns about the origin (dashed arcs). Shifts are the straight arrows. '+(d===0||s===0?'With no rotation or no shift both orders land on the same point':'Order matters here. The two endpoints are '+tag(fmt(Math.hypot(b[0]-v[0],b[1]-v[1]),2)+' apart'))+'.')
 })
 lab('momentum',[r('Momentum β',0,.95,.8,.05),pick('Gradient sequence','Consistent|Alternating|Reversal')],(m,i)=>{
  let g=seq(10,j=>i===0?1:i===1?(-1)**j:j<5?1:-1),v=0,vs=g.map(x=>v=m*v-.1*x)
@@ -644,13 +701,17 @@ lab('linear',[r('Weight on x',-2,2,-.4,.1),r('Bias',-2,2,.5,.1)],(w,b)=>{
 })
 lab('activation',[pick('Function','Sigmoid|Tanh|ReLU'),r('Input x',-5,5,1,.1)],(i,x)=>{
  const f=[sigmoid,Math.tanh,v=>Math.max(0,v)][i],df=[v=>sigmoid(v)*(1-sigmoid(v)),v=>1-Math.tanh(v)**2,v=>v>0?1:0][i],dy=df(x),yr=[[-.2,1.2],[-1.25,1.25],[-.6,5.2]][i]
- const span=Math.min(1.3,(yr[1]-yr[0])*.28/Math.max(dy,.05)),xs=seq(201,k=>-5+k/20)
+ const kink=i===2&&x===0,span=Math.min(1.3,(yr[1]-yr[0])*.28/Math.max(dy,.05)),xs=seq(201,k=>-5+k/20)
  return plot({x:[-5,5],y:yr,xLabel:'Input x',yLabel:'Output and slope',h:240,alt:'Activation at the selected input',body:(X,Y)=>{
+  // End the tangent at the plot limits, including near either end of the slider.
+  const low=Math.max(-span,-5-x,dy?(yr[0]-f(x))/dy:-span)
+  const high=Math.min(span,5-x,dy?(yr[1]-f(x))/dy:span)
   const tan=d=>[X(x+d),Y(f(x)+dy*d)]
-  return path(xs.map(a=>[X(a),Y(df(a))]),green,1.8,'5 4')+path(xs.map(a=>[X(a),Y(f(a))]),blue,2.6)+line(...tan(-span),...tan(span),orange,1.8)+
+  const slope=i===2?line(X(-5),Y(0),X(0)-3,Y(0),green,1.8,'5 4')+line(X(0)+3,Y(1),X(5),Y(1),green,1.8,'5 4'):path(xs.map(a=>[X(a),Y(df(a))]),green,1.8,'5 4')
+  return path(xs.map(a=>[X(a),Y(f(a))]),blue,2.6)+slope+(kink?'':line(...tan(low),...tan(high),orange,1.8))+
    line(X(x),Y(0),X(x),Y(f(x)),muted,1,'2 3')+dot(X(x),Y(f(x)),6,orange)
- }})+legend([['σ(x)','tanh(x)','ReLU(x)'][i],blue],['Slope f′(x)',green,'dash'],['Tangent at x',orange])+
- note('Output '+fmt(f(x),4)+' · local slope '+tag(i===2&&x===0?'undefined at the kink':fmt(dy,4))+'. '+['The sigmoid slope never exceeds 0.25, so stacked sigmoids shrink gradients.','Tanh is centered on zero and its slope peaks at 1.','ReLU passes a slope of exactly 1 for positive inputs and 0 otherwise.'][i])
+ }})+legend([['σ(x)','tanh(x)','ReLU(x)'][i],blue],['Slope f′(x)',green,'dash'],[kink?'Kink · no tangent':'Tangent at x',orange,kink?'dot':'line'])+
+ note('Output '+fmt(f(x),4)+' · local slope '+tag(i===2&&x===0?'no derivative at zero':fmt(dy,4))+'. '+['The sigmoid slope never exceeds 0.25, so repeated sigmoid factors can shrink gradients.','Tanh is centered on zero and its slope peaks at 1.','ReLU has slope 1 above zero and 0 below. At zero, software can choose a subgradient such as 0.'][i])
 })
 lab('field',[pick('Layers','3 × 3 conv|Two 3 × 3 convs|Conv → pool → conv|Three 3 × 3 convs',2),r('Output column',0,4,2)],(i,x)=>{
  let d=[3,5,8,7][i],j=i===2?2:1,a=x*j
@@ -692,7 +753,7 @@ lab('gru',[r('Reset r',0,1,.5,.05),r('Update z',0,1,.75,.05)],(r,z)=>{
   const yy=Y(.42),lo=Math.min(k,.8),hi=Math.max(k,.8)
   return line(X(lo),yy,X(hi),yy,'var(--line)',8)+
    `<circle cx="${X(k)}" cy="${yy}" r="8" fill="${orange}"/><circle cx="${X(.8)}" cy="${yy}" r="8" fill="${blue}"/><circle cx="${X(h)}" cy="${yy}" r="9" fill="${green}" stroke="var(--card)" stroke-width="2.5"/>`+
-   txt(X(k),yy-16,'candidate',orange,11.5,'middle',650)+txt(X(.8),yy-16,'old h',blue,11.5,'middle',650)+txt(X(h),yy+27,'new h = '+fmt(h,3),green,12,'middle',700)
+   txt(X(k),yy-16,'candidate',orange,11.5,'middle',650)+txt(X(.8),yy-16,'old h',blue,11.5,'middle',650)+txt(X(h),yy+27,'new h = '+fmt(h,3),green,12,h>.45?'end':'middle',700)
  }})+
  note('h = '+z+' × 0.8 + '+fmt(1-z)+' × ('+fmt(k,3)+') ≈ '+tag(fmt(h,3))+'. The update gate z slides the new state toward the old one. Try z = 1, then move reset.')
 })
@@ -700,7 +761,7 @@ lab('tfidf',[r('Occurrences in review',1,8,2),r('Documents containing term',1,10
  let v=Math.log(1+100/(1+d))
  return bars(['Multi-hot','Count','TF-IDF'],[1,f,f*v],Math.max(1,f,f*v))+note('For 100 documents, IDF = ln(1 + 100 / '+(1+d)+') = '+fmt(v,3)+'. TF-IDF = '+tag(fmt(v*f,3))+'.')
 })
-lab('textruns',[pick('Measure','Test accuracy|Reported model sizes')],i=>i?bars(['One-hot BiLSTM','Embedding BiLSTM'],[15393409,1986177],15393409,count)+note('Trainable parameters from the summaries on pages 22 and 25. Compare recurrent input widths.'):bars(['Unigrams','Bigrams','One-hot LSTM','Embedding','CBOW transfer'],[.8876,.8979,.7826,.8556,.8816],1,x=>fmt(x*100,2)+'%')+note('Printed IMDb evaluation outputs on pages 16, 18, 23, 26 and 29. These individual runs are not controlled estimates of method superiority.'))
+lab('textruns',[pick('Measure','Test accuracy|Reported model sizes')],i=>i?bars(['One-hot BiLSTM','Embedding BiLSTM'],[15393409,1986177],15393409,count)+note('Trainable parameters from the summaries on pages 22 and 25. Compare recurrent input widths.'):bars(['Unigrams','Bigrams','One-hot LSTM','Embedding','CBOW transfer'],[.8876,.8979,.7826,.8556,.8816],1,x=>fmt(x*100,2)+'%',-1,null,percentTick)+note('Printed IMDb evaluation outputs on pages 16, 18, 23, 26 and 29. These individual runs are not controlled estimates of method superiority.'))
 lab('multihead',[pick('Heads','1|2|4|8',2),r('Tokens',3,12,6)],(i,n)=>{
  let h=2**i,size=Math.max(6,Math.min(18,(h>4?72:h>2?110:150)/n))
  return `<div class="heads">${seq(h,j=>`<div>${board(n,n,(x,y,s)=>tile(x,y,s,colors[j%4],.08+.88*Math.exp(-Math.abs(x-(y+j)%n))),size)}${cap('Head '+(j+1))}</div>`).join('')}</div>`+

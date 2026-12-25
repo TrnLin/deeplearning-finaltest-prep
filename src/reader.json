@@ -1,0 +1,64 @@
+{
+  "2": {
+    "104": ["Baseline SGD subtracts the current gradient times the learning rate. Momentum also carries a velocity between updates."]
+  },
+  "4": {
+    "77": ["These statistics include every development fold. For independent fold scores, slice raw train_data first. Apply this inside each fold, then refit statistics on all development rows for the final model.", "import numpy as np\n\ndef scale_fold(train_rows, held_rows):\n    mu = train_rows.mean(axis=0)\n    sd = train_rows.std(axis=0)\n    sd = np.where(sd == 0, 1, sd)\n    return (train_rows - mu) / sd, (held_rows - mu) / sd"]
+  },
+  "8": {
+    "45": ["The tutorial’s 86.9% run changes augmentation, dropout and duration together. Its difference from 78.7% cannot isolate augmentation."],
+    "53": ["The cached head uses ReLU at width 256. Cell 60 uses a linear Dense(256). Match the heads when isolating the effect of online augmentation."],
+    "59": ["This reverses the temporary unfreeze in cell 58. The next fit trains only the new head."],
+    "64": ["The smaller learning rate leaves cell 59’s freeze intact. Insert this before compiling for an example of upper-layer tuning. Keep batch normalization in inference mode. Run cell 64, then compare keras.ops.convert_to_numpy(probe) with before to verify an update.", "conv_base.trainable = True\nfor layer in conv_base.layers[:-4]:\n    layer.trainable = False\nfor layer in conv_base.layers:\n    if isinstance(layer, layers.BatchNormalization):\n        layer.trainable = False\nassert conv_base.trainable_weights\nprobe = conv_base.trainable_weights[0]\nbefore = keras.ops.convert_to_numpy(probe).copy()"]
+  },
+  "9": {
+    "18": ["Trace the bias-free separable convolutions and the placement of normalization and activation. A projection reconciles the skip path with the pooled output."],
+    "19": ["This fit alone cannot establish the tutorial test score. For the tutorial protocol save the minimum val_loss checkpoint and evaluate that checkpoint on reserved test data."]
+  },
+  "10": {
+    "23": ["Trace the input gradient. The objective ignores two border pixels. Normalizing along the default last axis differs from dividing by one norm for the entire image."]
+  },
+  "11": {
+    "20": ["Batch size is 64 here and 16 on tutorial p. 8. Compare updates per epoch as well as epoch counts."],
+    "22": ["After subtracting one, the foreground ID is zero. Count TP, FP and FN for that class. Use FN for the handout’s misprinted denominator term."]
+  },
+  "12": {
+    "23": ["The box labels in cell 12 and the display in cell 19 assume centered padding. The resnet_50_imagenet preset tested with KerasHub 0.34.1 crops by default. A crop can remove a labeled object. Replace the preprocessor assignment before building the datasets. Check an overlay after resizing, especially when the original side lengths differ by an odd number of pixels.", "preprocessor = keras_hub.layers.ImageConverter.from_preset(\n    \"resnet_50_imagenet\",\n    image_size=(image_size, image_size),\n    crop_to_aspect_ratio=False,\n    pad_to_aspect_ratio=True,\n)"],
+    "28": ["Pass one labels every intersected cell. Pass two writes the center’s box, occupancy and class. Later centers overwrite earlier ones at the same index. A foreground class can have zero occupancy."],
+    "33": ["The helper treats center offsets and sizes as if they share units. Replace the IoU assignment inside box_loss with the following. In corresponding cells the common grid origin cancels. For different cells add their column and row before dividing. This changes the objective.", "def cell_relative(box):\n    return ops.concatenate([box[..., :2] / grid_size, box[..., 2:4]], axis=-1)\n\niou = intersection_over_union(cell_relative(true), cell_relative(pred))"],
+    "35": ["This cutoff filters scores for display. It does not suppress duplicate boxes or match detections to ground truth."]
+  },
+  "13": {
+    "17": ["The last input is E − 1 but the last target is E + 143. To isolate raw periods replace the three dataset calls. Trim inputs by the horizon only, since the loader also reserves the sequence span. Targets are indexed by window start.", "def windows(lo, hi, training=False):\n    gap = delay - sampling_rate * (sequence_length - 1)\n    return keras.utils.timeseries_dataset_from_array(\n        raw_data[lo:hi-gap], temperature[lo+delay:hi],\n        sampling_rate=sampling_rate, sequence_length=sequence_length,\n        shuffle=training, batch_size=batch_size,\n    )\n\na = num_train_samples\nb = a + num_val_samples\ntrain_dataset = windows(0, a, True)\nval_dataset = windows(a, b)\ntest_dataset = windows(b, len(raw_data))"],
+    "27": ["The last line prints a literal expression. Use an f-string as on tutorial p. 13 to execute evaluation.", "print(f\"Test MAE: {model.evaluate(test_dataset)[1]:.2f}\")"],
+    "37": ["The handout reports 2.50°C test MAE for the dropout LSTM. The book reports 2.45°C in a different run."],
+    "39": ["The first GRU returns the sequence for the second. Both use recurrent dropout. The standalone Dropout acts on the second GRU’s output."]
+  },
+  "14": {
+    "12": ["This dictionary maps unknown words to 0. In the integer vectorizer in cell 64, padding is 0 and unknown is 1."],
+    "45": ["Copies leave the validation texts in the original training tree. Keep track of which path pretraining reads."],
+    "58": ["These features include unigrams and bigrams. The cap increases from 20,000 in cell 49 to 30,000. Both use multi-hot encoding."],
+    "68": ["The identity lookup includes a real row for padding ID 0. A dense 30,000 × 30,000 float32 identity would occupy 3.6 GB. Cell 77 propagates a padding mask."],
+    "74": ["Tutorial p. 23 prints 78.26% for this model. The approximate 87% statement on p. 21 does not match the printed evaluation."],
+    "77": ["mask_zero=True tells the LSTM to skip padded positions. Match the masking and batch size before attributing a gain to the representation."],
+    "82": ["This path includes the validation texts without labels. For strict isolation replace the dataset creation and the label-removal map with these lines. Continue at the tokenize_no_padding map. Fit the vocabulary only on permitted data.", "files = sorted(train_dir.glob('*/*.txt'))\nfiles += sorted((imdb_extract_dir / 'train' / 'unsup').glob('*.txt'))\ndataset = tf.data.Dataset.from_tensor_slices([str(p) for p in files])\ndataset = dataset.shuffle(10000, seed=1337).map(tf.io.read_file)"],
+    "83": ["Each target is a single word ID. Independent sigmoid outputs need not sum to one. Replace the output assignment before constructing cbow_model and keep the sparse categorical loss. Binary sentiment still uses sigmoid.", "outputs = layers.Dense(max_tokens, activation='softmax')(x)"]
+  },
+  "15": {
+    "15": ["Softmax gives probabilities at every position. The logits are the scores before this activation."],
+    "19": ["Generation reuses learned weights. Pass the returned state into the next call and sample from the probability vector directly."]
+  },
+  "16": {
+    "52": ["The four opening quotation marks put a literal double quote before [instruction]. Cells 65–67 generate without it. Replace the template line before creating the dataset so the training and inference prefixes match.", "PROMPT_TEMPLATE = \"[instruction]\\n{}[end]\\n[response]\\n\""],
+    "55": ["Separate iterations of a reshuffling dataset can put the same example in train and validation. Replace these lines to fix the partition before reshuffling training batches.", "ds = tf.data.Dataset.from_tensor_slices(data).shuffle(\n    2000, seed=1337, reshuffle_each_iteration=False\n)\nval_ds = ds.take(200).batch(2)\ntrain_ds = ds.skip(200).shuffle(2000).batch(2)"],
+    "59": ["For Gemma 3 with paired prompts and responses, response targets, including the end token, receive weight 1. Prompt and padding targets receive 0. The input padding mask serves a different purpose. Inspect aligned IDs and weights, especially at the prompt boundary.", "from keras import ops\nids = ops.convert_to_numpy(y[0])\nweights = ops.convert_to_numpy(sample_weight[0])\nprint(list(zip(ids, weights)))"],
+    "62": ["The book illustrates query and key projections. In the tested KerasHub 0.34.1 text-only Gemma 3 backbone, enable_lora(rank=8) adapts query and value. Check trainable variable paths and shapes after this cell. The lab covers one square matrix, while a real attention kernel may also have a head axis.", "for weight in gemma_lm.backbone.trainable_weights:\n    print(weight.path, weight.shape)"],
+    "75": ["This question presupposes an officeholder who does not exist. Check whether the model challenges that premise. This is an inference probe."]
+  },
+  "17": {
+    "15": ["Reconstruction sums over both spatial axes before taking the batch mean. KL uses a mean over all entries, including the latent axis."],
+    "43": ["For a controlled prompt comparison replace the initial noise draw inside the function with a fixed integer seed. Hold guidance and step count fixed too.", "latents = random.normal((1, height // 8, width // 8, 16), seed=1337)"],
+    "45": ["The angle formula divides by both vector norms and by sin(angle). Handle zero vectors, clip the cosine to [−1,1] before arccos and fall back to a linear blend for almost identical directions. Opposite vectors need a chosen path. For example, interpolate through a perpendicular direction."],
+    "46": ["The unmodified function draws new noise on every iteration, so more than the prompt varies. See cell 43 for a controlled alternative."]
+  }
+}
