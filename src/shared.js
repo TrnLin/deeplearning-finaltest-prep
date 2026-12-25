@@ -6,7 +6,19 @@ const findLesson=id=>all.find(l=>l.id===id)
 const chapter=n=>book[n-1]
 const group=n=>n<8?'Foundations':n<13?'Computer vision':n<17?'Sequences & language':n<19?'Generation & scale':'Synthesis'
 const byGroup=n=>[1,8,13,17,19].includes(n)?`<div class="group">${group(n)}</div>`:''
-const pdf=(l)=>l.pages?`<a href="references/${pad(l.n)}.pdf#page=${l.pages.split('–')[0]}" target="_blank" rel="noopener">Tutorial · p. ${l.pages} ↗</a>`:''
+function localPDF(name,label,page=1){
+ const path=`references/${name}.pdf#page=${page}`
+ if(bundledPDFs)return `<a href="${path}" target="_blank" rel="noopener">${label} ↗</a>`
+ return `<button class="localPDF" data-pdf="${path}">${label} · local PDF</button>`
+}
+const pdf=l=>l.pages?localPDF(pad(l.n),'Tutorial · p. '+l.pages,l.pages.split('–')[0]):''
+document.addEventListener('click',e=>{
+ const button=e.target.closest('.localPDF')
+ if(!button)return
+ const path=button.dataset.pdf
+ popup('Local course PDF',`<p>Private course files are separate from the public guide. Use the extracted personal study ZIP for direct links, or place your copy at <b>${esc(path.split('#')[0])}</b> beside these pages.</p>
+ <a class="button" target="_blank" rel="noopener" href="${esc(path)}">Open installed PDF · p. ${esc(path.split('=')[1])} ↗</a>`)
+})
 const get=(k,f)=>{try{return JSON.parse(localStorage.getItem('cosc-v1.'+k))??f}catch{return f}}
 const put=(k,v)=>{try{localStorage.setItem('cosc-v1.'+k,JSON.stringify(v))}catch{}}
 const root=$('#app'), modal=$('#modal')
@@ -28,19 +40,31 @@ function popup(title,body){
 }
 modal.onclick=e=>{if(e.target===modal&&e.clientX<modal.getBoundingClientRect().left)modal.close()}
 function brief(){
- popup('Final test · 40% of COSC3007',`<p>The assessment PDF describes an individual in-person interview in Weeks 12–13. It gives <b>10 minutes</b> and requires slides on Canvas <b>one day ahead</b>. It also mentions written answers, showing mathematical working and citing tools and sources. Confirm the latest instructions and your slot on Canvas.</p>
- <p>The possible January 17 or 23 dates, 15-minute duration and ten-question count come from your provisional information. The practice room supports either duration with ten questions.</p>
+ popup('Final test · 40% of COSC3007',`<p>The assessment PDF describes an individual in-person interview in Weeks 12–13. It gives <b>10 minutes</b> and requires slides on Canvas <b>one day ahead</b>. Check Canvas for your own interview slot.</p>
+ <p>The reference book is the main source. Online calculators are allowed. Show the process, cite and reference external tools and sources, and write your own answers. The brief mentions originality checks for written work.</p>
+ <p>Ten questions, per-question scores and the optional 15-minute round are practice choices. The brief gives no fixed question count or exact date.</p>
  <div class="weight"><span>80 · Technical</span><span>20 · Clarity</span></div>
+ <p>For technical credit, choose an architecture from the data and task, justify the loss and metric, show the calculation and compare an alternative. For clarity, lead with the answer and explain each symbol. Give both a technical explanation and a version a client could understand.</p>
  <h3>Build a 60-second answer</h3>
  <ol><li><b>10 s</b> · Give a direct definition or recommendation.</li><li><b>20 s</b> · Explain the mechanism and its assumptions.</li><li><b>20 s</b> · Show a calculation, shape or concrete example.</li><li><b>10 s</b> · Name a limitation or how you would test it.</li></ol>
  <p>For a 90-second answer, use the extra time to compare an alternative and justify the choice. These timings are practice suggestions.</p>
  <h3>What a strong answer sounds like</h3><p>“I’d report foreground IoU. With 95% background, predicting only background gives 95% accuracy but zero foreground overlap. IoU counts the intersection over the union and ignores true negatives. I’d also check boundary errors on small objects.”</p>
- <p><a href="references/exam.pdf" target="_blank" rel="noopener">Read the course brief and rubric ↗</a></p>`)
+ <p>${localPDF('exam','Read the course brief and rubric')}</p>`)
 }
 function link(l){return 'index.html#'+l.id}
+const supportingLinks={
+ instruct:['KerasHub · Gemma 3 response weights','https://keras.io/keras_hub/api/models/gemma3/gemma3_causal_lm_preprocessor/'],
+ lora:['KerasHub · default adapter targets','https://keras.io/keras_hub/api/base_classes/backbone/#enablelora-method'],
+ letter:['KerasHub · ResNet cropping and padding','https://keras.io/keras_hub/api/models/resnet/resnet_image_converter/'],
+ ascent:['Keras · normalization axes','https://keras.io/api/ops/nn/#normalize-function'],
+ window:['Keras · sequence windows and target indices','https://keras.io/api/data_loading/timeseries/'],
+ cbow:['Stanford · IMDb dataset counts','https://ai.stanford.edu/~amaas/data/sentiment/'],
+ gru:['Keras · GRU reset conventions','https://keras.io/api/layers/recurrent_layers/gru/'],
+ pipeline:['Keras · global averaging and keepdims','https://keras.io/api/layers/pooling_layers/global_average_pooling2d/']
+}
 function sourceLinks(l){
- let c=chapter(l.n)
- return `<details class="sources"><summary>Book sections &amp; sources</summary><p>François Chollet &amp; Matthew Watson · <a href="${c.url}" target="_blank" rel="noopener">Deep Learning with Python, 3rd ed. · ${esc(c.title)} ↗</a></p><ul>${l.refs.map(slug=>`<li><a href="${c.url}#${slug}" target="_blank" rel="noopener">${esc(slug.replace(/[-_]/g,' '))} ↗</a></li>`).join('')}</ul>${pdf(l)} ${c.nb?`<p><a href="${c.nb}" target="_blank" rel="noopener">Companion notebook on GitHub ↗</a></p>`:''}</details>`
+ const c=chapter(l.n),extra=supportingLinks[l.id]
+ return `<details class="sources"><summary>Book sections &amp; sources</summary><p>François Chollet &amp; Matthew Watson · <a href="${c.url}" target="_blank" rel="noopener">Deep Learning with Python, 3rd ed. · ${esc(c.title)} ↗</a></p><ul>${l.refs.map(slug=>`<li><a href="${c.url}#${slug}" target="_blank" rel="noopener">${esc(slug.replace(/[-_]/g,' '))} ↗</a></li>`).join('')}</ul>${l.context?`<p>${esc(l.context)}</p>`:''}${extra?`<p><a href="${extra[1]}" target="_blank" rel="noopener">${extra[0]} ↗</a></p>`:''}${pdf(l)} ${c.nb?`<p><a href="${c.nb}" target="_blank" rel="noopener">Companion notebook on GitHub ↗</a></p>`:''}</details>`
 }
 function progress(n,d){return `<div class="meter" role="progressbar" aria-label="Progress" aria-valuenow="${n}" aria-valuemin="0" aria-valuemax="${d}"><i style="width:${100*n/d}%"></i></div>`}
 

@@ -3,7 +3,7 @@ let current
 function side(q=''){
  let query=q.trim().toLowerCase()
  $('#chapters').innerHTML=book.map(c=>{
-  let active=c.n===current.n,match=c.lessons.filter(l=>[c.short,c.title,pad(c.n),l.title,l.q,l.a,...l.refs.map(x=>x.replace(/-/g,' ')),...l.steps.flat()].join(' ').toLowerCase().includes(query))
+  let active=c.n===current.n,match=c.lessons.filter(l=>[c.short,c.title,pad(c.n),l.title,l.q,l.a,l.follow.q,l.follow.a,l.context,...l.refs.map(x=>x.replace(/-/g,' ')),...l.steps.flat()].join(' ').toLowerCase().includes(query))
   if(!match.length)return ''
   return (!query?byGroup(c.n):'')+`<a href="#${match[0].id}" class="ch ${active?'selected':''}"><span>${pad(c.n)}</span>${c.short}${c.lessons.every(l=>done.has(l.id))?'<b class="ok">✓</b>':''}</a>`+
   (query||active?`<div class="subs">${match.map(l=>`<a class="${l===current?'here':''} ${done.has(l.id)?'done':''}" ${l===current?'aria-current="location"':''} href="#${l.id}"><span>${done.has(l.id)?'✓':'·'}</span>${l.title}</a>`).join('')}</div>`:'')
@@ -22,19 +22,23 @@ function highlightedCode(source,spans){
  }
  return html+text(pos)
 }
-function notebook(c,range){
+function notebook(c,range,context){
  popup('Code reader · '+pad(c.n),`<p>Original companion notebook · ${c.cells.length} nonempty code cells in notebook order. Read-only. The setup and backend-specific cells are included. Course handouts may use a different backend.</p>
  <div class="row"><a href="${c.nb}" target="_blank" rel="noopener">GitHub ↗</a><a href="${c.nb.replace('https://github.com/','https://colab.research.google.com/github/')}" target="_blank" rel="noopener">Open in Colab ↗</a></div>
  <div class="row modes" id="filtercells"><button data-range="part" aria-pressed="true">Related cells · ${range?.join('–')}</button><button data-range="all" aria-pressed="false">Whole notebook</button></div>
- <input type="search" id="cellsearch" placeholder="Search code and sections…" aria-label="Search this notebook">
+ ${context?`<p class="reader-note" id="context">${esc(context)}</p>`:''}
+ <input type="search" id="cellsearch"  placeholder="Search code, notes and sections…" aria-label="Search this notebook">
  <div id="cells"></div><details><summary>Notebook license</summary><pre>${esc(licenseText)}</pre></details>`)
  let part=!!range
  $('#filtercells').hidden=!range
  let refresh=()=>{
   let query=$('#cellsearch').value.toLowerCase().trim(),prev=''
-  $('#cells').innerHTML=c.cells.filter(([n,t,s])=>(!part||n>=range[0]&&n<=range[1])&&[n,t,s].join(' ').toLowerCase().includes(query)).map(([n,t,s,spans])=>{
+  if($('#context'))$('#context').hidden=!part
+  $('#cells').innerHTML=c.cells.filter(([n,t,s])=>(!part||n>=range[0]&&n<=range[1])&&[n,t,s,...(c.notes?.[n]||[])].join(' ').toLowerCase().includes(query)).map(([n,t,s,spans])=>{
    let h=prev===t?'':`<h3>${esc(t)}</h3>`;prev=t
-   return h+`<div class="cell"><small>Cell ${n}</small><pre><code class="language-python">${highlightedCode(s,spans)}</code></pre></div>`
+   const [info,fix]=c.notes?.[n]||[]
+   const annotation=info?`<aside class="reader-note"><b>Study note · cell ${n}</b><p>${esc(info)}</p>${fix?`<details><summary>Suggested change · Python</summary><pre>${esc(fix)}</pre></details>`:''}</aside>`:''
+   return h+annotation+`<div class="cell">${fix?'<small>Original notebook · </small>':''}<small>Cell ${n}</small><pre><code class="language-python">${highlightedCode(s,spans)}</code></pre></div>`
   }).join('')||'<p>No matching cells.</p>'
  }
  $$('[data-range]').forEach(b=>b.onclick=()=>{
@@ -48,10 +52,11 @@ function lessonMarkup(l){
  return `<details class="lesson" id="lesson-${l.id}" open>
   <summary><h2><span class="ordinal">${pad(l.j+1)}</span><span>${l.title}</span><span class="tick ok" aria-label="Reviewed">✓</span></h2></summary>
   <div class="lbody">
-   <div class="ltext"><div class="question">${l.q}</div><p class="explain">${l.a}</p></div>
+   <div class="ltext"><div class="question">${esc(l.q)}</div><p class="explain">${esc(l.a)}</p></div>
    <section class="lab" aria-label="${esc(l.title)} example"></section>
    <div class="lmore">
-    <div class="notes">${l.steps.map(([label,body],i)=>`<div><span class="num">${i+1}</span><div><b>${label}</b>${body}</div></div>`).join('')}</div>
+    <div class="notes">${l.steps.map(([label,body],i)=>`<div><span class="num">${i+1}</span><div><b>${esc(label)}</b>${esc(body)}</div></div>`).join('')}</div>
+    <details class="follow"><summary><span>Follow-up</span> ${esc(l.follow.q)}</summary><p>${esc(l.follow.a)}</p></details>
     <div class="row between lesson-tools">
      <div class="row small">${pdf(l)} ${chapter(l.n).cells?'<button class="code">Code reader</button>':''}</div>
      <button class="review"></button>
@@ -121,7 +126,7 @@ function mountChapter(c){
  for(const l of c.lessons){
   const section=$('#lesson-'+l.id)
   showLab(l.id,section.querySelector('.lab'))
-  if(c.cells)section.querySelector('.code').onclick=()=>notebook(c,l.range)
+  if(c.cells)section.querySelector('.code').onclick=()=>notebook(c,l.range,l.context)
   section.ontoggle=()=>{updateFolds();followScroll()}
   section.querySelector('.review').onclick=()=>{
    if(done.has(l.id))done.delete(l.id);else done.add(l.id)
@@ -176,6 +181,8 @@ function followScroll(){
 
 function renderGuide(animate=false){
  const l=findLesson(location.hash.slice(1))||findLesson(get('last','sets'))||all[0]
+ const query=searchJump
+ searchJump=''
  const sameChapter=current?.n===l.n
  current=l;put('last',l.id)
  if(!sameChapter)mountChapter(chapter(l.n))
@@ -185,6 +192,7 @@ function renderGuide(animate=false){
  side();scrollNav();markChip()
  const section=$('#lesson-'+l.id)
  section.open=true
+ if(query&&[l.follow.q,l.follow.a].some(t=>t.toLowerCase().includes(query)))section.querySelector('.follow').open=true
  updateFolds()
  const behavior=animate&&sameChapter?scrollBehavior():'instant'
  if(l.j===0)window.scrollTo({top:0,behavior})
@@ -192,8 +200,10 @@ function renderGuide(animate=false){
 }
 
 // Keep existing lesson URLs usable, even after their section has been collapsed.
+let searchJump=''
 function navigateLesson(e){
  if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return
+ searchJump=(modal.open?$('#indexsearch')?.value:$('#lessonSearch')?.value)?.trim().toLowerCase()||''
  if(modal.open)modal.close()
  if(e.currentTarget.hash===location.hash){
   e.preventDefault()
@@ -256,7 +266,7 @@ function bookIndex(){
  const populate=()=>{
   const q=$('#indexsearch').value.trim().toLowerCase()
   $('#directory').innerHTML=book.map(c=>{
-   let a=c.lessons.filter(l=>[l.title,c.title,c.short,pad(c.n),...l.refs].join(' ').replaceAll('-',' ').toLowerCase().includes(q))
+   let a=c.lessons.filter(l=>[l.title,c.title,c.short,pad(c.n),l.follow.q,l.follow.a,...l.refs].join(' ').replaceAll('-',' ').toLowerCase().includes(q))
    if(!a.length)return ''
    return `<details class="indexitem" ${q||current.n===c.n?'open':''}><summary>${pad(c.n)} &nbsp; ${esc(c.title)}</summary>${a.map(l=>`<div class="indexrow"><a href="#${l.id}" class="jump">${done.has(l.id)?'✓ ':''}${l.title} →</a>
    <div>${l.refs.map(ref=>`<a href="${c.url}#${ref}" target="_blank" rel="noopener">${esc(ref.replace(/[-_]/g,' '))} ↗</a>`).join(' · ')}</div></div>`).join('')}</details>`
